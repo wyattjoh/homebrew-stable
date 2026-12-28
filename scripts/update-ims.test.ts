@@ -21,10 +21,16 @@ function fixture() {
     files.set(`${base}${name}`, content);
     return createHash("sha256").update(content).digest("hex");
   });
-  let index = 0;
+  // Match hashes to archives by URL; the live cask's platform order can change.
   const cask = current
     .replace(`version "${previous}"`, `version "${version}"`)
-    .replace(/sha256 "[a-f0-9]{64}"/g, () => `sha256 "${hashes[index++]}"`);
+    .replace(
+      /sha256 "[a-f0-9]{64}"(\s+url "[^"\n]+_((?:darwin|linux)_(?:amd64|arm64))\.tar\.gz")/g,
+      (_match, suffix: string, platform: string) => {
+        const hash = hashes[archives.indexOf(`ims_v${version}_${platform}.tar.gz`)];
+        return `sha256 "${hash}"${suffix}`;
+      },
+    );
   files.set(`${base}ims.rb`, bytes(cask));
   const manifest = `ims_${version}_checksums.txt`;
   files.set(
@@ -62,9 +68,11 @@ describe("IMS cask updater", () => {
 
   test("accepts GoReleaser's current no-zap stanza", async () => {
     const f = fixture();
+    const legacy = current.replace("zap :not_required", "# No zap stanza required");
     const updated = f.cask.replace("# No zap stanza required", "zap :not_required");
+    expect(legacy).toContain("# No zap stanza required");
     f.files.set(`${base}ims.rb`, bytes(updated));
-    expect((await prepareUpdate(current, f.load)).content).toBe(updated);
+    expect((await prepareUpdate(legacy, f.load)).content).toBe(updated);
   });
 
   test("accepts an exact literal release tag in cask URLs", async () => {
